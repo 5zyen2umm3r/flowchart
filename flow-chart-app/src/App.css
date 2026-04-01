@@ -88,6 +88,15 @@ body {
 
 .input-toolbar button:hover { background: #f1f5f9; }
 
+.toolbar-sep {
+  display: inline-block;
+  width: 1px;
+  height: 20px;
+  background: #cbd5e1;
+  margin: 0 4px;
+  vertical-align: middle;
+}
+
 .table-drop-zone {
   flex: 1;
   overflow-y: auto;
@@ -131,6 +140,25 @@ body {
   border: 1px solid #e2e8f0;
   padding: 3px 4px;
   vertical-align: top;
+  cursor: pointer;
+}
+
+tr.row-active td {
+  outline: 2px solid #3b82f6;
+  outline-offset: -1px;
+}
+
+.row-hint {
+  font-size: 11px;
+  color: #94a3b8;
+  padding: 2px 4px;
+  display: inline-block;
+}
+
+.row-type-hint {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-left: 4px;
 }
 
 .input-table input {
@@ -165,7 +193,13 @@ body {
 .branch-row {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+}
+
+.branch-sep {
+  color: #94a3b8;
+  font-weight: bold;
+  padding: 0 1px;
 }
 
 .row-actions {

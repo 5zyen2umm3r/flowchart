@@ -14,6 +14,7 @@ export const COL_W = 180;
 export const ROW_H = 100;
 export const PADDING = 60;
 export const PHASE_LABEL_W = 80;
+export const HEADER_H = 32; // 列ヘッダの高さ（FlowChart.jsx と合わせること）
 
 export function computeLayout(parsed) {
   const { columns, phases, nodes, edges, nodeMap } = parsed;
@@ -92,7 +93,7 @@ export function computeLayout(parsed) {
 
   // 累積Y座標
   const rankY = {};
-  let cumY = PADDING;
+  let cumY = PADDING + HEADER_H; // ヘッダ分だけ下にずらす
   for (let r = 0; r <= maxRank; r++) {
     rankY[r] = cumY;
     cumY += ROW_H * (rankHeight[r] || 1);
