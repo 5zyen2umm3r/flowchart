@@ -1,14 +1,12 @@
-import React, { useRef, useState, useCallback } from 'react';
-import { inferType, parseBranchesFromCsvCols } from '../logic/rowsToParsed.js';
+import { useRef, useState, useCallback } from 'react';
+import type { Row, Branch, RowType } from '../types';
+import { inferType, parseBranchesFromCsvCols } from '../logic/rowsToParsed';
 
-const EMPTY_ROW = (type = 'node') => ({
-  id: '', label: '', assignee: '', branches: [], type, _key: Math.random()
+const EMPTY_ROW = (type: RowType = 'node'): Row => ({
+  id: '', label: '', assignee: '', branches: [], type, _key: Math.random(),
 });
 
-/**
- * 行の種別を表示用背景色に変換
- */
-function rowBg(row) {
+function rowBg(row: Row): string {
   const t = inferType(row);
   if (t === 'phase')    return '#e8f4fd';
   if (t === 'assignee') return '#f0fdf4';
@@ -17,16 +15,40 @@ function rowBg(row) {
   return '#ffffff';
 }
 
-export default function InputTable({ rows, onChange }) {
-  const fileRef = useRef();
-  const [dragOver, setDragOver] = useState(false);
-  const [activeIdx, setActiveIdx] = useState(null);
+function parseCsvLine(line: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuote = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuote && line[i + 1] === '"') { current += '"'; i++; }
+      else inQuote = !inQuote;
+    } else if (ch === ',' && !inQuote) {
+      result.push(current.trim()); current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
 
-  const update = useCallback((idx, field, value) => {
+interface Props {
+  rows: Row[];
+  onChange: (rows: Row[]) => void;
+}
+
+export default function InputTable({ rows, onChange }: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+
+  const update = useCallback((idx: number, field: keyof Row, value: string) => {
     onChange(rows.map((r, i) => i === idx ? { ...r, [field]: value, type: undefined } : r));
   }, [rows, onChange]);
 
-  const updateBranch = useCallback((rowIdx, bi, field, value) => {
+  const updateBranch = useCallback((rowIdx: number, bi: number, field: keyof Branch, value: string) => {
     onChange(rows.map((r, i) => {
       if (i !== rowIdx) return r;
       const branches = r.branches.map((b, j) => j === bi ? { ...b, [field]: value } : b);
@@ -34,16 +56,15 @@ export default function InputTable({ rows, onChange }) {
     }));
   }, [rows, onChange]);
 
-  const addBranch = useCallback((rowIdx) => {
+  const addBranch = useCallback((rowIdx: number) => {
     onChange(rows.map((r, i) => i !== rowIdx ? r : { ...r, branches: [...r.branches, { condition: '', target: '' }] }));
   }, [rows, onChange]);
 
-  const removeBranch = useCallback((rowIdx, bi) => {
+  const removeBranch = useCallback((rowIdx: number, bi: number) => {
     onChange(rows.map((r, i) => i !== rowIdx ? r : { ...r, branches: r.branches.filter((_, j) => j !== bi) }));
   }, [rows, onChange]);
 
-  // 選択行の下に挿入（選択なければ末尾）
-  const insertRow = useCallback((type = 'node') => {
+  const insertRow = useCallback((type: RowType = 'node') => {
     const insertAt = activeIdx !== null ? activeIdx + 1 : rows.length;
     const next = [...rows];
     next.splice(insertAt, 0, EMPTY_ROW(type));
@@ -51,57 +72,45 @@ export default function InputTable({ rows, onChange }) {
     setActiveIdx(insertAt);
   }, [rows, onChange, activeIdx]);
 
-  const removeRow = useCallback((idx) => {
+  const removeRow = useCallback((idx: number) => {
     onChange(rows.filter((_, i) => i !== idx));
-    setActiveIdx(prev => prev === idx ? null : prev > idx ? prev - 1 : prev);
+    setActiveIdx(prev => prev === idx ? null : prev !== null && prev > idx ? prev - 1 : prev);
   }, [rows, onChange]);
 
-  function loadCsv(text) {
+  function loadCsv(text: string) {
     const lines = text.split(/\r?\n/);
-    const newRows = [];
+    const newRows: Row[] = [];
     for (const line of lines) {
       const cols = parseCsvLine(line);
       const [c0 = '', c1 = '', c2 = '', ...rest] = cols;
 
-      if (cols.every(c => c === '')) {
-        newRows.push(EMPTY_ROW('terminal'));
-        continue;
-      }
-      if (c0 === '' && c1 === '' && c2 !== '') {
-        newRows.push({ ...EMPTY_ROW('assignee'), assignee: c2 });
-        continue;
-      }
-      if (c0 === '' && c1 !== '') {
-        newRows.push({ ...EMPTY_ROW('phase'), label: c1 });
-        continue;
-      }
-      if (c0 !== '' && c1 === '' && c2 === '') {
-        newRows.push({ ...EMPTY_ROW('inflow'), id: c0 });
-        continue;
-      }
+      if (cols.every(c => c === '')) { newRows.push(EMPTY_ROW('terminal')); continue; }
+      if (c0 === '' && c1 === '' && c2 !== '') { newRows.push({ ...EMPTY_ROW('assignee'), assignee: c2 }); continue; }
+      if (c0 === '' && c1 !== '')              { newRows.push({ ...EMPTY_ROW('phase'), label: c1 }); continue; }
+      if (c0 !== '' && c1 === '' && c2 === '') { newRows.push({ ...EMPTY_ROW('inflow'), id: c0 }); continue; }
       if (c0 !== '' && c1 !== '') {
         const branches = parseBranchesFromCsvCols(rest);
         newRows.push({ ...EMPTY_ROW('node'), id: c0, label: c1, assignee: c2, branches });
       }
     }
-    onChange(newRows.filter(Boolean));
+    onChange(newRows);
   }
 
-  function handleDrop(e) {
+  function handleDrop(e: React.DragEvent) {
     e.preventDefault();
     setDragOver(false);
     const file = e.dataTransfer.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => loadCsv(ev.target.result);
+    reader.onload = ev => loadCsv(ev.target?.result as string);
     reader.readAsText(file, 'UTF-8');
   }
 
-  function handleFileChange(e) {
-    const file = e.target.files[0];
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => loadCsv(ev.target.result);
+    reader.onload = ev => loadCsv(ev.target?.result as string);
     reader.readAsText(file, 'UTF-8');
     e.target.value = '';
   }
@@ -113,8 +122,7 @@ export default function InputTable({ rows, onChange }) {
       if (t === 'assignee') return `,,${r.assignee}`;
       if (t === 'phase')    return `,${r.label}`;
       if (t === 'inflow')   return r.id;
-      // ノード: 分岐は "条件:分岐先ID" 形式
-      const branchCols = (r.branches || [])
+      const branchCols = r.branches
         .filter(b => b.target)
         .map(b => b.condition ? `${b.condition}:${b.target}` : `:${b.target}`)
         .join(',');
@@ -126,6 +134,10 @@ export default function InputTable({ rows, onChange }) {
     URL.revokeObjectURL(url);
   }
 
+  const TYPE_HINT: Record<RowType, string> = {
+    terminal: '終端', inflow: '流入先', assignee: '担当列', phase: '工程', node: '',
+  };
+
   return (
     <div className="input-panel">
       <div className="input-toolbar">
@@ -135,9 +147,9 @@ export default function InputTable({ rows, onChange }) {
         <button onClick={() => insertRow('terminal')}>+ 終端</button>
         <button onClick={() => insertRow('inflow')}>+ 流入先</button>
         <span className="toolbar-sep" />
-        <button onClick={() => fileRef.current.click()}>CSVを開く</button>
+        <button onClick={() => fileRef.current?.click()}>CSVを開く</button>
         <button onClick={exportCsv}>CSVを保存</button>
-        <input ref={fileRef} type="file" accept=".csv" style={{ display: 'none' }} onChange={handleFileChange} />
+        <input ref={fileRef} type="file" accept=".csv" aria-label="CSVファイルを選択" style={{ display: 'none' }} onChange={handleFileChange} />
       </div>
 
       <div
@@ -160,55 +172,39 @@ export default function InputTable({ rows, onChange }) {
           <tbody>
             {rows.map((row, idx) => {
               const t = inferType(row);
-              const isActive = activeIdx === idx;
+              const hint = TYPE_HINT[t];
               return (
                 <tr
                   key={row._key}
                   style={{ background: rowBg(row) }}
-                  className={isActive ? 'row-active' : ''}
+                  className={activeIdx === idx ? 'row-active' : ''}
                   onClick={() => setActiveIdx(idx)}
                 >
-                  {/* ID */}
                   <td>
                     <input value={row.id} onChange={e => update(idx, 'id', e.target.value)}
                       placeholder="ID" onClick={e => e.stopPropagation()} />
                   </td>
-
-                  {/* 作業/工程名 */}
                   <td>
                     <input value={row.label} onChange={e => update(idx, 'label', e.target.value)}
                       placeholder="作業名/工程名" style={{ width: '100%' }}
                       onClick={e => e.stopPropagation()} />
-                    {t !== 'node' && <span className="row-hint row-type-hint">{
-                      t === 'terminal' ? '終端' : t === 'inflow' ? '流入先' : t === 'assignee' ? '担当列' : t === 'phase' ? '工程' : ''
-                    }</span>}
                   </td>
-
-                  {/* 担当 */}
                   <td>
                     <input value={row.assignee} onChange={e => update(idx, 'assignee', e.target.value)}
                       placeholder="担当" onClick={e => e.stopPropagation()} />
                   </td>
-
-                  {/* 分岐 */}
                   <td onClick={e => e.stopPropagation()}>
                     {t === 'node' && (
                       <div className="branches">
-                        {(row.branches || []).map((b, bi) => (
+                        {row.branches.map((b, bi) => (
                           <div key={bi} className="branch-row">
-                            <input
-                              value={b.condition}
+                            <input value={b.condition}
                               onChange={e => updateBranch(idx, bi, 'condition', e.target.value)}
-                              placeholder="条件"
-                              style={{ width: 64 }}
-                            />
+                              placeholder="条件" style={{ width: 64 }} />
                             <span className="branch-sep">:</span>
-                            <input
-                              value={b.target}
+                            <input value={b.target}
                               onChange={e => updateBranch(idx, bi, 'target', e.target.value)}
-                              placeholder="先ID"
-                              style={{ width: 48 }}
-                            />
+                              placeholder="先ID" style={{ width: 48 }} />
                             <button onClick={() => removeBranch(idx, bi)} className="btn-small btn-danger">✕</button>
                           </div>
                         ))}
@@ -216,8 +212,6 @@ export default function InputTable({ rows, onChange }) {
                       </div>
                     )}
                   </td>
-
-                  {/* 削除 */}
                   <td>
                     <button onClick={e => { e.stopPropagation(); removeRow(idx); }}
                       className="btn-small btn-danger" title="削除">✕</button>
@@ -233,24 +227,4 @@ export default function InputTable({ rows, onChange }) {
       </div>
     </div>
   );
-}
-
-function parseCsvLine(line) {
-  const result = [];
-  let current = '';
-  let inQuote = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuote && line[i + 1] === '"') { current += '"'; i++; }
-      else inQuote = !inQuote;
-    } else if (ch === ',' && !inQuote) {
-      result.push(current.trim());
-      current = '';
-    } else {
-      current += ch;
-    }
-  }
-  result.push(current.trim());
-  return result;
 }

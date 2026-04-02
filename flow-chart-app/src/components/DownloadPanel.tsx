@@ -1,12 +1,17 @@
-import React from 'react';
-import { toMermaid } from '../logic/mermaid.js';
+import type { RefObject } from 'react';
+import type { ParsedFlow } from '../types';
+import { toMermaid } from '../logic/mermaid';
 
-export default function DownloadPanel({ svgRef, parsed }) {
+interface Props {
+  svgRef: RefObject<SVGSVGElement | null>;
+  parsed: ParsedFlow;
+}
+
+export default function DownloadPanel({ svgRef, parsed }: Props) {
   function downloadSvg() {
     const svg = svgRef.current;
     if (!svg) return;
-    const serializer = new XMLSerializer();
-    const svgStr = serializer.serializeToString(svg);
+    const svgStr = new XMLSerializer().serializeToString(svg);
     const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

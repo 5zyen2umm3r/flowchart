@@ -1,10 +1,11 @@
-import React, { useRef, useState, useMemo } from 'react';
-import InputTable from './components/InputTable.jsx';
-import FlowChart from './components/FlowChart.jsx';
-import DownloadPanel from './components/DownloadPanel.jsx';
-import { rowsToParsed } from './logic/rowsToParsed.js';
+import { useRef, useState, useMemo } from 'react';
+import InputTable from './components/InputTable';
+import FlowChart from './components/FlowChart';
+import DownloadPanel from './components/DownloadPanel';
+import { rowsToParsed } from './logic/rowsToParsed';
+import type { Row } from './types';
 
-const SAMPLE_ROWS = [
+const SAMPLE_ROWS: Row[] = [
   { _key: 1,  label: '受付',     id: '',   assignee: '',             branches: [] },
   { _key: 2,  label: '申請受付', id: 'A1', assignee: '受付担当',     branches: [] },
   { _key: 3,  label: '内容確認', id: 'A2', assignee: '受付担当',     branches: [
@@ -21,9 +22,8 @@ const SAMPLE_ROWS = [
 ];
 
 export default function App() {
-  const [rows, setRows] = useState(SAMPLE_ROWS);
-  const svgRef = useRef();
-
+  const [rows, setRows] = useState<Row[]>(SAMPLE_ROWS);
+  const svgRef = useRef<SVGSVGElement>(null);
   const parsed = useMemo(() => rowsToParsed(rows), [rows]);
 
   return (
