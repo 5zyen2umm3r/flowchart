@@ -53,6 +53,52 @@ export function computeLayout(parsed: ParsedFlow): LayoutResult {
     if (rank[n.id] > maxRank) maxRank = rank[n.id];
   }
 
+  // 工程境界を強制する: 工程が変わったら前工程の最大rankより下に押し下げる
+  // 入力順（nodes配列の順）で工程の切り替わりを検出し、各工程の最小rankを調整する
+  const phaseOrder: string[] = [];
+  for (const n of nodes) {
+    if (n.phase && !phaseOrder.includes(n.phase)) phaseOrder.push(n.phase);
+  }
+
+  if (phaseOrder.length > 1) {
+    // 工程ごとの現在の最小rank・最大rankを収集
+    const phaseMinRank: Record<string, number> = {};
+    const phaseMaxRank: Record<string, number> = {};
+    for (const n of nodes) {
+      const ph = n.phase ?? '';
+      const r = rank[n.id] ?? 0;
+      if (ph) {
+        phaseMinRank[ph] = Math.min(phaseMinRank[ph] ?? Infinity, r);
+        phaseMaxRank[ph] = Math.max(phaseMaxRank[ph] ?? -Infinity, r);
+      }
+    }
+
+    // 工程順に、前工程の最大rankを下回らないようにオフセットを加算
+    let floorRank = 0;
+    for (let pi = 0; pi < phaseOrder.length; pi++) {
+      const ph = phaseOrder[pi];
+      const curMin = phaseMinRank[ph] ?? 0;
+      if (curMin <= floorRank) {
+        // この工程のノードを全て押し下げる
+        const shift = floorRank - curMin + 1;
+        for (const n of nodes) {
+          if (n.phase === ph) {
+            rank[n.id] = (rank[n.id] ?? 0) + shift;
+          }
+        }
+        // 更新後の最大rankを再計算
+        phaseMaxRank[ph] = (phaseMaxRank[ph] ?? 0) + shift;
+      }
+      floorRank = phaseMaxRank[ph] ?? floorRank;
+    }
+
+    // maxRankを再計算
+    maxRank = 0;
+    for (const n of nodes) {
+      if ((rank[n.id] ?? 0) > maxRank) maxRank = rank[n.id] ?? 0;
+    }
+  }
+
   const sorted = [...nodes].sort((a, b) => (rank[a.id] ?? 0) - (rank[b.id] ?? 0));
 
   const rankUsed: Record<number, Record<number, number>> = {};
@@ -75,9 +121,14 @@ export function computeLayout(parsed: ParsedFlow): LayoutResult {
     rankHeight[Number(r)] = Math.max(...Object.values(rankUsed[Number(r)]));
   }
 
+  // 実際に使われているrankだけを昇順で列挙してY座標を割り当てる
+  const usedRanks = Array.from(
+    new Set(nodes.map(n => rank[n.id] ?? 0))
+  ).sort((a, b) => a - b);
+
   const rankY: Record<number, number> = {};
   let cumY = PADDING + HEADER_H;
-  for (let r = 0; r <= maxRank; r++) {
+  for (const r of usedRanks) {
     rankY[r] = cumY;
     cumY += ROW_H * (rankHeight[r] ?? 1);
   }
@@ -91,27 +142,47 @@ export function computeLayout(parsed: ParsedFlow): LayoutResult {
   }
 
   // 工程ラベルの行範囲を計算
+  // 工程の境界はrank境界で切る（ノードのY座標ではなくrankYベース）
   const phaseRows: PhaseRow[] = [];
   if (phases.length > 0) {
-    const nodesByPhase: Record<string, string[]> = {};
+    // 各ノードが属するrankを工程ごとに収集
+    const ranksByPhase: Record<string, number[]> = {};
     for (const n of nodes) {
-      const ph = n.phase ?? '__none__';
-      if (!nodesByPhase[ph]) nodesByPhase[ph] = [];
-      nodesByPhase[ph].push(n.id);
+      if (!n.phase) continue;
+      if (!ranksByPhase[n.phase]) ranksByPhase[n.phase] = [];
+      const r = rank[n.id] ?? 0;
+      if (!ranksByPhase[n.phase].includes(r)) ranksByPhase[n.phase].push(r);
     }
 
-    const phaseOrder: string[] = [];
+    const phaseOrder_: string[] = [];
     for (const n of sorted) {
-      if (n.phase && !phaseOrder.includes(n.phase)) phaseOrder.push(n.phase);
+      if (n.phase && !phaseOrder_.includes(n.phase)) phaseOrder_.push(n.phase);
     }
 
-    for (const ph of phaseOrder) {
-      const ids = nodesByPhase[ph] ?? [];
-      if (ids.length === 0) continue;
-      const ys = ids.map(id => nodePositions[id]?.y ?? 0);
-      const minY = Math.min(...ys);
-      const maxY = Math.max(...ys) + NODE_H;
-      phaseRows.push({ label: ph, y: minY, height: maxY - minY });
+    for (let pi = 0; pi < phaseOrder_.length; pi++) {
+      const ph = phaseOrder_[pi];
+      const ranks = ranksByPhase[ph] ?? [];
+      if (ranks.length === 0) continue;
+
+      const minRank = Math.min(...ranks);
+      const maxRank_ = Math.max(...ranks);
+
+      // 開始Y: そのrankのY座標
+      const startY = rankY[minRank] ?? 0;
+
+      // 終了Y: 次の工程の最小rankのY座標、なければcumY
+      let endY: number;
+      const nextPh = phaseOrder_[pi + 1];
+      if (nextPh) {
+        const nextRanks = ranksByPhase[nextPh] ?? [];
+        const nextMinRank = nextRanks.length > 0 ? Math.min(...nextRanks) : maxRank + 1;
+        endY = rankY[nextMinRank] ?? cumY;
+      } else {
+        // 最後の工程: 最終rankのノード下端まで
+        endY = (rankY[maxRank_] ?? 0) + ROW_H * (rankHeight[maxRank_] ?? 1);
+      }
+
+      phaseRows.push({ label: ph, y: startY, height: endY - startY });
     }
   }
 
